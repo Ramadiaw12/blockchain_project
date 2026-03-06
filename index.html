@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECC Blockchain Workflow</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #06080f;
+    --panel: #0d1117;
+    --border: #1e2535;
+    --text: #e2e8f0;
+    --muted: #64748b;
+
+    --key-gen:    #00e5ff;
+    --sign:       #a78bfa;
+    --ecdh:       #fb923c;
+    --aes:        #34d399;
+    --packet:     #f472b6;
+    --verify:     #facc15;
+    --output-ok:  #4ade80;
+    --output-err: #f87171;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    text-align: center;
+    padding: 3rem 1rem 1.5rem;
+    position: relative;
+  }
+  header::after {
+    content: '';
+    display: block;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--key-gen), var(--verify), transparent);
+    margin-top: 1.5rem;
+  }
+  header h1 {
+    font-size: clamp(1.4rem, 4vw, 2.6rem);
+    font-weight: 800;
+    letter-spacing: .04em;
+    background: linear-gradient(135deg, var(--key-gen) 0%, var(--sign) 35%, var(--verify) 70%, var(--output-ok) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p {
+    margin-top: .5rem;
+    color: var(--muted);
+    font-size: .9rem;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: .05em;
+  }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem;
+    padding: 0 1rem 2rem;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: .4rem;
+    font-size: .72rem; font-family: 'Space Mono', monospace;
+    color: var(--muted); text-transform: uppercase; letter-spacing: .06em;
+  }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  /* ── Canvas (SVG) ── */
+  #canvas {
+    display: block;
+    margin: 0 auto;
+    max-width: 1200px;
+    width: 100%;
+    overflow: visible;
+  }
+
+  /* ── Nodes ── */
+  .node { cursor: pointer; }
+  .node rect, .node polygon {
+    transition: filter .2s, transform .2s;
+    filter: drop-shadow(0 0 6px transparent);
+  }
+  .node:hover rect, .node:hover polygon {
+    filter: drop-shadow(0 0 14px currentColor);
+    transform: scale(1.04);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .node text {
+    font-family: 'Syne', sans-serif;
+    font-weight: 600;
+    pointer-events: none;
+    user-select: none;
+  }
+  .node .sub {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    font-weight: 400;
+    opacity: .7;
+  }
+  .node .icon { font-size: 18px; }
+
+  /* ── Animated arrows ── */
+  .arrow { fill: none; stroke-linecap: round; }
+  .arrow-anim {
+    stroke-dasharray: 8 6;
+    animation: dashMove 1.6s linear infinite;
+  }
+  @keyframes dashMove { to { stroke-dashoffset: -56; } }
+
+  /* Dot traveling along path */
+  .dot-travel { animation: none; }
+
+  /* ── Labels on arrows ── */
+  .arrow-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    fill: var(--muted);
+    text-anchor: middle;
+  }
+
+  /* ── Section dividers ── */
+  .section-bg { rx: 14; }
+
+  /* ── Modal ── */
+  #modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(6,8,15,.82);
+    backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+    opacity: 0; pointer-events: none;
+    transition: opacity .25s;
+  }
+  #modal-overlay.open { opacity: 1; pointer-events: all; }
+
+  #modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 2rem;
+    max-width: 480px;
+    width: 90%;
+    position: relative;
+    transform: translateY(24px) scale(.96);
+    transition: transform .25s, opacity .25s;
+    box-shadow: 0 24px 80px rgba(0,0,0,.6);
+  }
+  #modal-overlay.open #modal {
+    transform: translateY(0) scale(1);
+  }
+
+  #modal-color-bar {
+    height: 3px;
+    border-radius: 2px;
+    margin-bottom: 1.2rem;
+  }
+
+  #modal h2 {
+    font-size: 1.2rem; font-weight: 800;
+    margin-bottom: .3rem;
+    display: flex; align-items: center; gap: .5rem;
+  }
+  #modal .modal-tag {
+    font-size: .65rem; font-family: 'Space Mono', monospace;
+    text-transform: uppercase; letter-spacing: .08em;
+    padding: .2em .6em; border-radius: 100px;
+    background: rgba(255,255,255,.07);
+    color: var(--muted);
+    vertical-align: middle;
+  }
+  #modal p { font-size: .87rem; color: #94a3b8; line-height: 1.6; margin-bottom: 1rem; }
+
+  .modal-section { margin-bottom: .9rem; }
+  .modal-section h3 {
+    font-family: 'Space Mono', monospace;
+    font-size: .7rem; text-transform: uppercase;
+    letter-spacing: .1em; color: var(--muted);
+    margin-bottom: .4rem;
+  }
+  .chip-list { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .chip {
+    font-family: 'Space Mono', monospace;
+    font-size: .7rem; padding: .25em .7em;
+    border-radius: 100px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,.04);
+    color: var(--text);
+  }
+
+  #close-modal {
+    position: absolute; top: 1rem; right: 1rem;
+    background: rgba(255,255,255,.07);
+    border: none; color: var(--text);
+    width: 32px; height: 32px; border-radius: 50%;
+    font-size: 1.1rem; cursor: pointer;
+    transition: background .15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #close-modal:hover { background: rgba(255,255,255,.15); }
+
+  /* entrance animation for nodes */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .node { animation: fadeUp .5s ease both; }
+  .node:nth-child(1)  { animation-delay: .1s }
+  .node:nth-child(2)  { animation-delay: .2s }
+  .node:nth-child(3)  { animation-delay: .3s }
+  .node:nth-child(4)  { animation-delay: .4s }
+  .node:nth-child(5)  { animation-delay: .5s }
+  .node:nth-child(6)  { animation-delay: .6s }
+  .node:nth-child(7)  { animation-delay: .7s }
+  .node:nth-child(8)  { animation-delay: .8s }
+  .node:nth-child(9)  { animation-delay: .9s }
+  .node:nth-child(10) { animation-delay:1.0s }
+  .node:nth-child(11) { animation-delay:1.1s }
+  .node:nth-child(12) { animation-delay:1.2s }
+  .node:nth-child(13) { animation-delay:1.3s }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⛓ ECC Blockchain Security Workflow</h1>
+  <p>Signature &amp; Chiffrement de Fichier · ECDSA · ECDH · AES-256 · SHA-256</p>
+</header>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:var(--key-gen)"></div> Génération de clés</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--sign)"></div> Signature ECDSA</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--ecdh)"></div> Échange ECDH</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--aes)"></div> Chiffrement AES</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--packet)"></div> Paquet / Transport</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--verify)"></div> Vérification</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--output-ok)"></div> Résultat</div>
+</div>
+
+<svg id="canvas" viewBox="0 0 1100 980" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Glow filters -->
+    <filter id="glow-cyan">  <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glow-violet"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glow-green"> <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+
+    <!-- Arrowheads -->
+    <marker id="ah-cyan"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#00e5ff"/></marker>
+    <marker id="ah-violet" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#a78bfa"/></marker>
+    <marker id="ah-orange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#fb923c"/></marker>
+    <marker id="ah-green"  markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#34d399"/></marker>
+    <marker id="ah-pink"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#f472b6"/></marker>
+    <marker id="ah-yellow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#facc15"/></marker>
+    <marker id="ah-lgr"    markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#4ade80"/></marker>
+    <marker id="ah-red"    markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#f87171"/></marker>
+
+    <!-- Grid pattern -->
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 L0 0 0 30" fill="none" stroke="#ffffff08" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- background -->
+  <rect width="1100" height="980" fill="url(#grid)"/>
+
+  <!-- ═══════════════════════════════════════════
+       SECTION BANDS
+  ════════════════════════════════════════════ -->
+  <!-- Alice band -->
+  <rect x="20" y="60" width="490" height="820" rx="16"
+        fill="#00e5ff08" stroke="#00e5ff22" stroke-width="1"/>
+  <text x="265" y="88" text-anchor="middle" font-family="Syne,sans-serif"
+        font-size="11" font-weight="700" fill="#00e5ff88" letter-spacing=".12em">
+    ALICE — EXPÉDITEUR
+  </text>
+
+  <!-- Bob band -->
+  <rect x="590" y="60" width="490" height="820" rx="16"
+        fill="#a78bfa08" stroke="#a78bfa22" stroke-width="1"/>
+  <text x="835" y="88" text-anchor="middle" font-family="Syne,sans-serif"
+        font-size="11" font-weight="700" fill="#a78bfa88" letter-spacing=".12em">
+    BOB — DESTINATAIRE
+  </text>
+
+  <!-- ═══════════════════════════════════════════
+       ARROWS (drawn before nodes so nodes sit on top)
+  ════════════════════════════════════════════ -->
+
+  <!-- Alice: KeyGen → Hash -->
+  <path class="arrow arrow-anim" d="M265,210 L265,270" stroke="#00e5ff" stroke-width="2" marker-end="url(#ah-cyan)"/>
+  <!-- Alice: Hash → Sign -->
+  <path class="arrow arrow-anim" d="M265,340 L265,400" stroke="#a78bfa" stroke-width="2" marker-end="url(#ah-violet)"/>
+  <!-- Alice: Sign → ECDH -->
+  <path class="arrow arrow-anim" d="M265,470 L265,530" stroke="#fb923c" stroke-width="2" marker-end="url(#ah-orange)"/>
+  <!-- Alice: ECDH → AES Encrypt -->
+  <path class="arrow arrow-anim" d="M265,600 L265,660" stroke="#34d399" stroke-width="2" marker-end="url(#ah-green)"/>
+  <!-- Alice: AES → Packet -->
+  <path class="arrow arrow-anim" d="M265,730 L265,790" stroke="#f472b6" stroke-width="2" marker-end="url(#ah-pink)"/>
+
+  <!-- Bob: KeyGen → ECDH -->
+  <path class="arrow arrow-anim" d="M835,210 L835,530" stroke="#00e5ff" stroke-width="2" stroke-dasharray="6 5"
+        marker-end="url(#ah-cyan)" style="animation-delay:.3s"/>
+
+  <!-- ECDH ↔ ECDH (shared secret exchange) -->
+  <path class="arrow arrow-anim" d="M390,565 C490,565 610,565 710,565"
+        stroke="#fb923c" stroke-width="2.5" marker-end="url(#ah-orange)"/>
+  <text class="arrow-label" x="550" y="553">secret partagé ECDH</text>
+
+  <!-- Packet → Bob ECDH -->
+  <path class="arrow arrow-anim" d="M390,825 C490,825 610,700 710,650"
+        stroke="#f472b6" stroke-width="2.5" marker-end="url(#ah-pink)" style="animation-delay:.5s"/>
+  <text class="arrow-label" x="549" y="810">packet/ envoyé</text>
+
+  <!-- Bob: ECDH → AES Decrypt -->
+  <path class="arrow arrow-anim" d="M835,600 L835,660" stroke="#34d399" stroke-width="2" marker-end="url(#ah-green)" style="animation-delay:.2s"/>
+  <!-- Bob: AES → Verify -->
+  <path class="arrow arrow-anim" d="M835,730 L835,790" stroke="#facc15" stroke-width="2" marker-end="url(#ah-yellow)" style="animation-delay:.2s"/>
+  <!-- Bob: Verify → OK -->
+  <path class="arrow arrow-anim" d="M790,855 L700,905" stroke="#4ade80" stroke-width="2" marker-end="url(#ah-lgr)" style="animation-delay:.4s"/>
+  <!-- Bob: Verify → ERR -->
+  <path class="arrow arrow-anim" d="M880,855 L960,905" stroke="#f87171" stroke-width="2" marker-end="url(#ah-red)" style="animation-delay:.4s"/>
+
+  <!-- Alice pub key → Bob Verify -->
+  <path class="arrow" d="M390,145 C540,145 660,145 710,790"
+        stroke="#00e5ff44" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#ah-cyan)"/>
+  <text class="arrow-label" x="565" y="138">clé publique Alice (signature)</text>
+
+  <!-- ═══════════════════════════════════════════
+       NODES
+  ════════════════════════════════════════════ -->
+
+  <!-- ── ALICE ── -->
+
+  <!-- 1. Key Generation Alice -->
+  <g class="node" data-id="keygen-alice" style="color:#00e5ff">
+    <rect x="130" y="100" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#00e5ff" stroke-width="1.8"/>
+    <text x="265" y="130" text-anchor="middle" fill="#00e5ff" font-size="13">🔑  Génération des Clés (Alice)</text>
+    <text x="265" y="150" text-anchor="middle" class="sub" fill="#00e5ff">priv_sign · pub_sign · priv_ecdh · pub_ecdh</text>
+  </g>
+
+  <!-- 2. Hash SHA-256 -->
+  <g class="node" data-id="hash">
+    <rect x="130" y="270" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#00e5ff" stroke-width="1.8"/>
+    <text x="265" y="300" text-anchor="middle" fill="#00e5ff" font-size="13">🔎  Hash SHA-256</text>
+    <text x="265" y="320" text-anchor="middle" class="sub" fill="#00e5ff">digest = SHA256(fichier_clair)</text>
+  </g>
+
+  <!-- 3. Sign ECDSA -->
+  <g class="node" data-id="sign">
+    <rect x="130" y="400" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#a78bfa" stroke-width="1.8"/>
+    <text x="265" y="430" text-anchor="middle" fill="#a78bfa" font-size="13">✍️  Signature ECDSA</text>
+    <text x="265" y="450" text-anchor="middle" class="sub" fill="#a78bfa">sig = sign(digest, priv_sign_alice)</text>
+  </g>
+
+  <!-- 4. ECDH Alice -->
+  <g class="node" data-id="ecdh-alice">
+    <rect x="130" y="530" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#fb923c" stroke-width="1.8"/>
+    <text x="265" y="560" text-anchor="middle" fill="#fb923c" font-size="13">🤝  Échange ECDH (Alice)</text>
+    <text x="265" y="580" text-anchor="middle" class="sub" fill="#fb923c">shared = priv_ecdh_a × pub_ecdh_b</text>
+  </g>
+
+  <!-- 5. AES Encrypt -->
+  <g class="node" data-id="aes-enc">
+    <rect x="130" y="660" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#34d399" stroke-width="1.8"/>
+    <text x="265" y="690" text-anchor="middle" fill="#34d399" font-size="13">🔒  Chiffrement AES-256</text>
+    <text x="265" y="710" text-anchor="middle" class="sub" fill="#34d399">cipher = AES_CBC(fichier, KDF(shared))</text>
+  </g>
+
+  <!-- 6. Packet -->
+  <g class="node" data-id="packet">
+    <rect x="130" y="790" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#f472b6" stroke-width="1.8"/>
+    <text x="265" y="820" text-anchor="middle" fill="#f472b6" font-size="13">📦  Packet sécurisé</text>
+    <text x="265" y="840" text-anchor="middle" class="sub" fill="#f472b6">cipher · sig · pub_keys · metadata</text>
+  </g>
+
+  <!-- ── BOB ── -->
+
+  <!-- 7. Key Generation Bob -->
+  <g class="node" data-id="keygen-bob">
+    <rect x="700" y="100" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#00e5ff" stroke-width="1.8"/>
+    <text x="835" y="130" text-anchor="middle" fill="#00e5ff" font-size="13">🔑  Génération des Clés (Bob)</text>
+    <text x="835" y="150" text-anchor="middle" class="sub" fill="#00e5ff">priv_sign · pub_sign · priv_ecdh · pub_ecdh</text>
+  </g>
+
+  <!-- 8. ECDH Bob -->
+  <g class="node" data-id="ecdh-bob">
+    <rect x="700" y="530" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#fb923c" stroke-width="1.8"/>
+    <text x="835" y="560" text-anchor="middle" fill="#fb923c" font-size="13">🤝  Échange ECDH (Bob)</text>
+    <text x="835" y="580" text-anchor="middle" class="sub" fill="#fb923c">shared = priv_ecdh_b × pub_ecdh_a</text>
+  </g>
+
+  <!-- 9. AES Decrypt -->
+  <g class="node" data-id="aes-dec">
+    <rect x="700" y="660" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#34d399" stroke-width="1.8"/>
+    <text x="835" y="690" text-anchor="middle" fill="#34d399" font-size="13">🔓  Déchiffrement AES-256</text>
+    <text x="835" y="710" text-anchor="middle" class="sub" fill="#34d399">fichier = AES_CBC_dec(cipher, KDF(shared))</text>
+  </g>
+
+  <!-- 10. Verify -->
+  <g class="node" data-id="verify">
+    <rect x="700" y="790" width="270" height="72" rx="12"
+          fill="#06080f" stroke="#facc15" stroke-width="1.8"/>
+    <text x="835" y="820" text-anchor="middle" fill="#facc15" font-size="13">🛡  Vérification Signature</text>
+    <text x="835" y="840" text-anchor="middle" class="sub" fill="#facc15">verify(sig, SHA256(fichier), pub_sign_alice)</text>
+  </g>
+
+  <!-- 11. OK -->
+  <g class="node" data-id="ok">
+    <rect x="620" y="900" width="200" height="56" rx="28"
+          fill="#052e16" stroke="#4ade80" stroke-width="2"/>
+    <text x="720" y="934" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="700">✅  Signature valide</text>
+  </g>
+
+  <!-- 12. ERR sig -->
+  <g class="node" data-id="err-sig">
+    <rect x="870" y="900" width="200" height="56" rx="28"
+          fill="#1c0b0b" stroke="#f87171" stroke-width="2"/>
+    <text x="970" y="928" text-anchor="middle" fill="#f87171" font-size="12" font-weight="700">❌  Signature invalide</text>
+    <text x="970" y="946" text-anchor="middle" fill="#f87171" font-size="9" font-family="Space Mono,monospace">/ Fichier altéré</text>
+  </g>
+
+</svg>
+
+<!-- ═══════════════════════════════════════════ MODAL ═══ -->
+<div id="modal-overlay">
+  <div id="modal">
+    <button id="close-modal" aria-label="Fermer">×</button>
+    <div id="modal-color-bar"></div>
+    <h2 id="modal-title"></h2>
+    <p id="modal-desc"></p>
+    <div class="modal-section">
+      <h3>Entrées</h3>
+      <div class="chip-list" id="modal-inputs"></div>
+    </div>
+    <div class="modal-section">
+      <h3>Sorties</h3>
+      <div class="chip-list" id="modal-outputs"></div>
+    </div>
+    <div class="modal-section">
+      <h3>Technologies</h3>
+      <div class="chip-list" id="modal-tech"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DATA = {
+  "keygen-alice": {
+    title: "🔑 Génération des Clés — Alice",
+    tag: "KEY GEN",
+    color: "#00e5ff",
+    desc: "Alice génère deux paires de clés ECC indépendantes : une pour la signature (ECDSA) et une pour l'échange de clé (ECDH). Les clés privées ne quittent jamais la machine d'Alice.",
+    inputs: ["Courbe elliptique (ex : secp256k1)", "Source d'aléa sécurisé (CSPRNG)"],
+    outputs: ["priv_sign_alice", "pub_sign_alice", "priv_ecdh_alice", "pub_ecdh_alice"],
+    tech: ["ECC", "secp256k1", "Python cryptography"]
+  },
+  "hash": {
+    title: "🔎 Hash SHA-256",
+    tag: "HASH",
+    color: "#00e5ff",
+    desc: "Le fichier clair est lu en entier et son empreinte SHA-256 de 32 octets est calculée. Ce condensé représente l'identité unique du fichier et sera signé.",
+    inputs: ["fichier_clair.txt (octets)"],
+    outputs: ["digest = SHA256(fichier) — 32 bytes hex"],
+    tech: ["SHA-256", "hashlib (Python)"]
+  },
+  "sign": {
+    title: "✍️ Signature ECDSA",
+    tag: "ECDSA",
+    color: "#a78bfa",
+    desc: "Alice signe le digest avec sa clé privée ECDSA. Seule la titulaire de priv_sign_alice peut produire cette signature ; n'importe qui possédant pub_sign_alice peut la vérifier.",
+    inputs: ["digest (SHA-256)", "priv_sign_alice"],
+    outputs: ["signature (r, s) — bytes DER"],
+    tech: ["ECDSA", "secp256k1", "cryptography.hazmat"]
+  },
+  "ecdh-alice": {
+    title: "🤝 Échange ECDH — Alice",
+    tag: "ECDH",
+    color: "#fb923c",
+    desc: "Alice effectue un ECDH en utilisant sa propre clé privée et la clé publique ECDH de Bob. Le résultat est un point sur la courbe dont la coordonnée X forme un secret partagé identique des deux côtés.",
+    inputs: ["priv_ecdh_alice", "pub_ecdh_bob"],
+    outputs: ["shared_secret (point X — 32 bytes)"],
+    tech: ["ECDH", "secp256k1", "cryptography"]
+  },
+  "aes-enc": {
+    title: "🔒 Chiffrement AES-256-CBC",
+    tag: "AES",
+    color: "#34d399",
+    desc: "Le secret partagé passe par un KDF (HKDF-SHA256) pour produire une clé AES-256. Le fichier est chiffré en mode CBC avec un IV aléatoire. Confidentialité garantie.",
+    inputs: ["fichier_clair", "shared_secret → KDF → aes_key (32 bytes)", "IV aléatoire (16 bytes)"],
+    outputs: ["fichier_chiffré.bin", "IV (stocké dans metadata)"],
+    tech: ["AES-256-CBC", "HKDF-SHA256", "cryptography.hazmat"]
+  },
+  "packet": {
+    title: "📦 Paquet Sécurisé",
+    tag: "PACKET",
+    color: "#f472b6",
+    desc: "Alice assemble un dossier `packet/` prêt à envoyer. Ce dossier contient tout ce dont Bob aura besoin pour déchiffrer et vérifier — mais rien qui permettrait à un tiers de lire le fichier.",
+    inputs: ["fichier_chiffré.bin", "signature.der", "pub_sign_alice.pem", "pub_ecdh_alice.pem"],
+    outputs: ["packet/encrypted_file", "packet/signature.der", "packet/alice_pub_sign.pem", "packet/alice_pub_ecdh.pem", "packet/metadata.json"],
+    tech: ["JSON", "PEM", "DER"]
+  },
+  "keygen-bob": {
+    title: "🔑 Génération des Clés — Bob",
+    tag: "KEY GEN",
+    color: "#00e5ff",
+    desc: "Bob génère sa propre paire ECDH (nécessaire pour l'échange de clé). Il communique sa clé pub_ecdh_bob à Alice avant la transaction.",
+    inputs: ["Courbe elliptique", "CSPRNG"],
+    outputs: ["priv_ecdh_bob", "pub_ecdh_bob"],
+    tech: ["ECC", "secp256k1"]
+  },
+  "ecdh-bob": {
+    title: "🤝 Échange ECDH — Bob",
+    tag: "ECDH",
+    color: "#fb923c",
+    desc: "Bob calcule de son côté le même secret partagé : priv_ecdh_bob × pub_ecdh_alice. Propriété mathématique de l'ECDH : ce résultat est identique à celui d'Alice sans que les clés privées aient jamais été échangées.",
+    inputs: ["priv_ecdh_bob", "pub_ecdh_alice (reçue dans packet/)"],
+    outputs: ["shared_secret (même valeur que côté Alice)"],
+    tech: ["ECDH", "secp256k1"]
+  },
+  "aes-dec": {
+    title: "🔓 Déchiffrement AES-256-CBC",
+    tag: "AES",
+    color: "#34d399",
+    desc: "Bob reconstitue la clé AES via le même KDF à partir du secret partagé. Il déchiffre le fichier avec l'IV stocké dans metadata.json.",
+    inputs: ["fichier_chiffré.bin", "shared_secret → KDF → aes_key", "IV (metadata.json)"],
+    outputs: ["fichier_déchiffré (binaire clair)"],
+    tech: ["AES-256-CBC", "HKDF-SHA256"]
+  },
+  "verify": {
+    title: "🛡 Vérification Signature",
+    tag: "ECDSA VERIFY",
+    color: "#facc15",
+    desc: "Bob recalcule le SHA-256 du fichier déchiffré puis vérifie la signature avec la clé publique d'Alice. Si le fichier a été modifié ou la signature falsifiée, la vérification échoue.",
+    inputs: ["fichier_déchiffré", "signature.der", "pub_sign_alice.pem"],
+    outputs: ["✅ Signature valide – Fichier authentique", "❌ Signature invalide / Fichier altéré"],
+    tech: ["ECDSA", "SHA-256", "cryptography.hazmat"]
+  },
+  "ok": {
+    title: "✅ Signature valide – Fichier authentique",
+    tag: "SUCCESS",
+    color: "#4ade80",
+    desc: "Toutes les vérifications ont réussi : le fichier est intact et provient bien d'Alice. Bob peut utiliser le contenu en toute confiance.",
+    inputs: ["verify() == True", "hash_recalculé == hash_metadata"],
+    outputs: ["Fichier accepté et utilisable"],
+    tech: []
+  },
+  "err-sig": {
+    title: "❌ Signature invalide / Fichier altéré",
+    tag: "FAILURE",
+    color: "#f87171",
+    desc: "La vérification a échoué : soit la signature ne correspond pas (modification de l'expéditeur), soit le fichier a été altéré en transit. Bob doit rejeter le fichier.",
+    inputs: ["verify() == False ou hash mismatch"],
+    outputs: ["Fichier rejeté — alert de sécurité"],
+    tech: []
+  }
+};
+
+function makeChips(list, container) {
+  container.innerHTML = '';
+  list.forEach(t => {
+    const c = document.createElement('span');
+    c.className = 'chip';
+    c.textContent = t;
+    container.appendChild(c);
+  });
+}
+
+document.querySelectorAll('.node').forEach(n => {
+  n.addEventListener('click', () => {
+    const id = n.dataset.id;
+    const d = DATA[id];
+    if (!d) return;
+
+    document.getElementById('modal-color-bar').style.background = d.color;
+    document.getElementById('modal-title').innerHTML = `${d.title} <span class="modal-tag">${d.tag}</span>`;
+    document.getElementById('modal-title').style.color = d.color;
+    document.getElementById('modal-desc').textContent = d.desc;
+    makeChips(d.inputs,  document.getElementById('modal-inputs'));
+    makeChips(d.outputs, document.getElementById('modal-outputs'));
+    makeChips(d.tech,    document.getElementById('modal-tech'));
+
+    const techSection = document.querySelector('#modal .modal-section:last-child');
+    techSection.style.display = d.tech.length ? '' : 'none';
+
+    document.getElementById('modal-overlay').classList.add('open');
+  });
+});
+
+document.getElementById('close-modal').addEventListener('click', () => {
+  document.getElementById('modal-overlay').classList.remove('open');
+});
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-overlay'))
+    document.getElementById('modal-overlay').classList.remove('open');
+});
+</script>
+</body>
+</html>
