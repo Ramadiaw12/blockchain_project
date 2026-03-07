@@ -10,9 +10,10 @@
 7. [Sécurité et attaques simulées](#sécurité-et-attaques-simulées)
 8. [Structure des dossiers](#structure-des-dossiers)
 9. [Explication technique](#explication-technique)
-10. [Auteurs](#auteurs)
+10. [Auteurs]: DIAWANE Ramatoulaye & BENZEKRY Awa Aimée
 
 ---
+![Dashboard](inferface1.png)
 
 ## 🎯 Description du projet
 
