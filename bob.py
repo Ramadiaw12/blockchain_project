@@ -173,7 +173,7 @@ class Bob:
                 decrypted_data = decryptor.update(encrypted_data) + decryptor.finalize()
             except ValueError as e:
                 if "multiple of the block length" in str(e):
-                    raise ValueError("Fichier corrompu - Données chiffrées invalides (Mallory a modifié le fichier !)")
+                    raise ValueError("Fichier corrompu - Données chiffrées invalides (Rama a modifié le fichier !)")
                 else:
                     raise
             
@@ -193,7 +193,7 @@ class Bob:
             
         except Exception as e:
             print(f"[Bob]  ERREUR DE DÉCHIFFREMENT : {e}")
-            print("[Bob]   Le fichier a été corrompu pendant le transport ou par Mallory !")
+            print("[Bob]   Le fichier a été corrompu pendant le transport ou par Rama !")
             return False
     
     def verify_signature(self, filepath, signature_path, alice_sign_pub_key):
@@ -303,7 +303,7 @@ class Bob:
             if not self.decrypt_file(encrypted_file, aes_key, decrypted_file):
                 print("\n" + "="*60)
                 print(" ÉCHEC : Fichier corrompu - Déchiffrement impossible")
-                print(" Mallory a probablement modifié le fichier !")
+                print(" Rama a probablement modifié le fichier !")
                 print("="*60)
                 return
             
