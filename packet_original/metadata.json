@@ -1,0 +1,9 @@
+{
+  "original_filename": "message.txt",
+  "original_size": 55,
+  "original_hash": "91762951ad578129fbe4e2e4d4490337df08741f62d2041ff3f33e93f6e6ead4",
+  "encrypted_filename": "message.txt.enc",
+  "signature_filename": "signature.sig",
+  "alice_sign_pub": "alice_sign_pub.pem",
+  "alice_ecdh_pub": "alice_ecdh_pub.pem"
+}

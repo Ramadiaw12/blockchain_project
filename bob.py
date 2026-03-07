@@ -3,12 +3,12 @@
 Module pour Bob - Destinataire
 Mini-projet : Signature et Chiffrement d'un fichier avec ECC
 Rôle : Générer ses clés, déchiffrer et vérifier les fichiers reçus d'Alice
+Auteur : Bob (Étudiant B)
 """
 
 import os
 import json
 import hashlib
-import shutil
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import serialization, hashes
@@ -43,7 +43,7 @@ class Bob:
     def generate_keys(self):
         """
         Génère les deux paires de clés pour Bob :
-        1. Clé ECDSA pour la signature (pour quand Bob sera expéditeur)
+        1. Clé ECDSA pour la signature
         2. Clé ECDH pour l'échange de clé
         """
         print("[Bob] Génération des clés en cours...")
@@ -69,11 +69,11 @@ class Bob:
         self._save_public_key(ecdh_public_key, self.working_dir / "bob_ecdh_pub.pem")
         
         print(f"[Bob] Clés générées avec succès dans {self.working_dir}")
-        print("\n🔑 À envoyer à Alice :")
+        print("\n À envoyer à Alice :")
         print(f"  - {self.working_dir}/bob_ecdh_pub.pem (clé publique ECDH)")
         
     def _save_private_key(self, private_key, filepath):
-        """Sauvegarde une clé privée"""
+        """Sauvegarde une clé privée au format PEM"""
         with open(filepath, 'wb') as f:
             f.write(private_key.private_bytes(
                 encoding=serialization.Encoding.PEM,
@@ -82,7 +82,7 @@ class Bob:
             ))
     
     def _save_public_key(self, public_key, filepath):
-        """Sauvegarde une clé publique"""
+        """Sauvegarde une clé publique au format PEM"""
         with open(filepath, 'wb') as f:
             f.write(public_key.public_bytes(
                 encoding=serialization.Encoding.PEM,
@@ -92,13 +92,19 @@ class Bob:
     def load_private_keys(self):
         """
         Charge les clés privées de Bob
+        
+        Returns:
+            Clé privée ECDH de Bob
         """
         print("[Bob] Chargement de mes clés privées...")
         
-        with open(self.ecdh_priv_path, 'rb') as f:
-            ecdh_private = serialization.load_pem_private_key(f.read(), password=None)
-        
-        return ecdh_private
+        try:
+            with open(self.ecdh_priv_path, 'rb') as f:
+                ecdh_private = serialization.load_pem_private_key(f.read(), password=None)
+            return ecdh_private
+        except FileNotFoundError:
+            print("[Bob] Clés privées introuvables ! Génère d'abord tes clés (option 1)")
+            return None
     
     def derive_aes_key(self, ecdh_private_key, alice_ecdh_pub_key):
         """
@@ -136,32 +142,59 @@ class Bob:
             encrypted_filepath: Fichier chiffré
             aes_key: Clé AES
             output_filepath: Fichier déchiffré
+            
+        Returns:
+            bool: True si déchiffrement réussi, False sinon
         """
         print(f"[Bob] Déchiffrement du fichier {encrypted_filepath}...")
         
-        with open(encrypted_filepath, 'rb') as f_in:
-            # Lire l'IV (premiers 16 octets)
-            iv = f_in.read(16)
+        try:
+            with open(encrypted_filepath, 'rb') as f_in:
+                # Lire l'IV (premiers 16 octets)
+                iv = f_in.read(16)
+                
+                # Vérifier qu'on a bien lu l'IV
+                if len(iv) != 16:
+                    raise ValueError("Fichier trop court ou corrompu - IV manquant")
+                
+                # Lire le reste du fichier chiffré
+                encrypted_data = f_in.read()
+                
+                # Vérifier que les données chiffrées ne sont pas vides
+                if len(encrypted_data) == 0:
+                    raise ValueError("Fichier chiffré vide")
             
-            # Lire le reste du fichier chiffré
-            encrypted_data = f_in.read()
-        
-        # Créer le déchiffreur
-        cipher = Cipher(algorithms.AES(aes_key), modes.CBC(iv))
-        decryptor = cipher.decryptor()
-        
-        # Déchiffrer
-        decrypted_data = decryptor.update(encrypted_data) + decryptor.finalize()
-        
-        # Enlever le padding PKCS7
-        padding_length = decrypted_data[-1]
-        decrypted_data = decrypted_data[:-padding_length]
-        
-        # Sauvegarder
-        with open(output_filepath, 'wb') as f_out:
-            f_out.write(decrypted_data)
-        
-        print(f"[Bob] Fichier déchiffré : {output_filepath}")
+            # Créer le déchiffreur
+            cipher = Cipher(algorithms.AES(aes_key), modes.CBC(iv))
+            decryptor = cipher.decryptor()
+            
+            # Déchiffrer
+            try:
+                decrypted_data = decryptor.update(encrypted_data) + decryptor.finalize()
+            except ValueError as e:
+                if "multiple of the block length" in str(e):
+                    raise ValueError("Fichier corrompu - Données chiffrées invalides (Mallory a modifié le fichier !)")
+                else:
+                    raise
+            
+            # Enlever le padding PKCS7
+            padding_length = decrypted_data[-1]
+            if padding_length > 16:
+                raise ValueError("Padding invalide - Fichier corrompu")
+            
+            decrypted_data = decrypted_data[:-padding_length]
+            
+            # Sauvegarder
+            with open(output_filepath, 'wb') as f_out:
+                f_out.write(decrypted_data)
+            
+            print(f"[Bob]  Fichier déchiffré : {output_filepath}")
+            return True
+            
+        except Exception as e:
+            print(f"[Bob]  ERREUR DE DÉCHIFFREMENT : {e}")
+            print("[Bob]   Le fichier a été corrompu pendant le transport ou par Mallory !")
+            return False
     
     def verify_signature(self, filepath, signature_path, alice_sign_pub_key):
         """
@@ -177,28 +210,32 @@ class Bob:
         """
         print("[Bob] Vérification de la signature...")
         
-        # Calculer le hash du fichier
-        sha256 = hashlib.sha256()
-        with open(filepath, 'rb') as f:
-            for block in iter(lambda: f.read(4096), b''):
-                sha256.update(block)
-        file_hash = sha256.digest()
-        
-        # Lire la signature
-        with open(signature_path, 'rb') as f:
-            signature = f.read()
-        
-        # Vérifier la signature
         try:
+            # Calculer le hash du fichier
+            sha256 = hashlib.sha256()
+            with open(filepath, 'rb') as f:
+                for block in iter(lambda: f.read(4096), b''):
+                    sha256.update(block)
+            file_hash = sha256.digest()
+            
+            # Lire la signature
+            with open(signature_path, 'rb') as f:
+                signature = f.read()
+            
+            # Vérifier la signature
             alice_sign_pub_key.verify(
                 signature,
                 file_hash,
                 ec.ECDSA(hashes.SHA256())
             )
-            print("[Bob]  Signature valide !")
+            print("[Bob] Signature valide !")
             return True
+            
         except InvalidSignature:
             print("[Bob]  Signature invalide !")
+            return False
+        except Exception as e:
+            print(f"[Bob]  Erreur lors de la vérification : {e}")
             return False
     
     def process_received_packet(self, packet_dir, output_dir="received_files"):
@@ -209,68 +246,108 @@ class Bob:
             packet_dir: Dossier contenant les fichiers d'Alice
             output_dir: Dossier où sauvegarder les fichiers déchiffrés
         """
-        print("\n" + "="*50)
+        print("\n" + "="*60)
         print("[Bob] Traitement du packet reçu d'Alice")
-        print("="*50)
+        print("="*60)
         
         packet_path = Path(packet_dir)
         output_path = Path(output_dir)
         output_path.mkdir(exist_ok=True)
         
-        # 1. Charger les métadonnées
-        with open(packet_path / "metadata.json", 'r') as f:
-            metadata = json.load(f)
-        
-        print(f"\n Métadonnées du fichier :")
-        print(f"  - Nom original : {metadata['original_filename']}")
-        print(f"  - Taille : {metadata['original_size']} octets")
-        print(f"  - Hash original : {metadata['original_hash'][:16]}...")
-        
-        # 2. Charger la clé publique ECDH d'Alice
-        with open(packet_path / "alice_ecdh_pub.pem", 'rb') as f:
-            alice_ecdh_pub = serialization.load_pem_public_key(f.read())
-        
-        # 3. Charger la clé publique signature d'Alice
-        with open(packet_path / "alice_sign_pub.pem", 'rb') as f:
-            alice_sign_pub = serialization.load_pem_public_key(f.read())
-        
-        # 4. Charger ma clé privée ECDH
-        ecdh_private = self.load_private_keys()
-        
-        # 5. Dériver la clé AES
-        aes_key = self.derive_aes_key(ecdh_private, alice_ecdh_pub)
-        
-        # 6. Déchiffrer le fichier
-        encrypted_file = packet_path / metadata['encrypted_filename']
-        decrypted_file = output_path / f"DECRYPTED_{metadata['original_filename']}"
-        self.decrypt_file(encrypted_file, aes_key, decrypted_file)
-        
-        # 7. Vérifier la signature
-        signature_file = packet_path / metadata['signature_filename']
-        is_valid = self.verify_signature(decrypted_file, signature_file, alice_sign_pub)
-        
-        # 8. Vérifier l'intégrité avec le hash
-        print("[Bob] Vérification de l'intégrité du fichier...")
-        computed_hash = hashlib.sha256()
-        with open(decrypted_file, 'rb') as f:
-            for block in iter(lambda: f.read(4096), b''):
-                computed_hash.update(block)
-        
-        if computed_hash.hexdigest() == metadata['original_hash']:
-            print("[Bob]  Intégrité vérifiée - Le fichier n'a pas été altéré")
-        else:
-            print("[Bob]  Fichier altéré - Les hash ne correspondent pas")
-        
-        # 9. Résultat final
-        print("\n" + "="*50)
-        if is_valid and computed_hash.hexdigest() == metadata['original_hash']:
-            print(" SUCCÈS : Signature valide - Fichier authentique")
-            print(f" Fichier déchiffré disponible ici : {decrypted_file}")
-        elif not is_valid:
-            print(" ÉCHEC : Signature invalide - Fichier non authentique")
-        else:
-            print(" ÉCHEC : Fichier altéré - Corruption détectée")
-        print("="*50)
+        try:
+            # 1. Charger les métadonnées
+            metadata_path = packet_path / "metadata.json"
+            if not metadata_path.exists():
+                raise FileNotFoundError("metadata.json introuvable")
+            
+            with open(metadata_path, 'r') as f:
+                metadata = json.load(f)
+            
+            print(f"\n Métadonnées du fichier :")
+            print(f"  - Nom original : {metadata['original_filename']}")
+            print(f"  - Taille : {metadata['original_size']} octets")
+            print(f"  - Hash original : {metadata['original_hash'][:16]}...")
+            
+            # 2. Charger la clé publique ECDH d'Alice
+            alice_ecdh_path = packet_path / "alice_ecdh_pub.pem"
+            if not alice_ecdh_path.exists():
+                raise FileNotFoundError("Clé publique ECDH d'Alice introuvable")
+            
+            with open(alice_ecdh_path, 'rb') as f:
+                alice_ecdh_pub = serialization.load_pem_public_key(f.read())
+            
+            # 3. Charger la clé publique signature d'Alice
+            alice_sign_path = packet_path / "alice_sign_pub.pem"
+            if not alice_sign_path.exists():
+                raise FileNotFoundError("Clé publique signature d'Alice introuvable")
+            
+            with open(alice_sign_path, 'rb') as f:
+                alice_sign_pub = serialization.load_pem_public_key(f.read())
+            
+            # 4. Charger ma clé privée ECDH
+            ecdh_private = self.load_private_keys()
+            if ecdh_private is None:
+                return
+            
+            # 5. Dériver la clé AES
+            aes_key = self.derive_aes_key(ecdh_private, alice_ecdh_pub)
+            
+            # 6. Déchiffrer le fichier
+            encrypted_file = packet_path / metadata['encrypted_filename']
+            if not encrypted_file.exists():
+                raise FileNotFoundError(f"Fichier chiffré {metadata['encrypted_filename']} introuvable")
+            
+            decrypted_file = output_path / f"DECRYPTED_{metadata['original_filename']}"
+            
+            # Si le déchiffrement échoue, on s'arrête là
+            if not self.decrypt_file(encrypted_file, aes_key, decrypted_file):
+                print("\n" + "="*60)
+                print(" ÉCHEC : Fichier corrompu - Déchiffrement impossible")
+                print(" Mallory a probablement modifié le fichier !")
+                print("="*60)
+                return
+            
+            # 7. Vérifier la signature (uniquement si déchiffrement réussi)
+            signature_file = packet_path / metadata['signature_filename']
+            if not signature_file.exists():
+                raise FileNotFoundError(f"Signature {metadata['signature_filename']} introuvable")
+            
+            is_valid = self.verify_signature(decrypted_file, signature_file, alice_sign_pub)
+            
+            # 8. Vérifier l'intégrité avec le hash
+            print("[Bob] Vérification de l'intégrité du fichier...")
+            computed_hash = hashlib.sha256()
+            with open(decrypted_file, 'rb') as f:
+                for block in iter(lambda: f.read(4096), b''):
+                    computed_hash.update(block)
+            
+            hash_valid = (computed_hash.hexdigest() == metadata['original_hash'])
+            if hash_valid:
+                print("[Bob]  Intégrité vérifiée")
+            else:
+                print("[Bob]  Fichier altéré - Les hash ne correspondent pas")
+            
+            # 9. Résultat final
+            print("\n" + "="*60)
+            if is_valid and hash_valid:
+                print(" SUCCÈS : Signature valide - Fichier authentique")
+                print(f" Fichier déchiffré : {decrypted_file}")
+            elif not is_valid:
+                print(" ÉCHEC : Signature invalide - Fichier non authentique")
+                print(" Mallory a tenté de falsifier la signature !")
+            else:
+                print(" ÉCHEC : Fichier altéré - Corruption détectée")
+                print(" Mallory a modifié le contenu !")
+            print("="*60)
+            
+        except FileNotFoundError as e:
+            print(f"\n[Bob]  ERREUR : {e}")
+            print("Le packet est incomplet ou invalide !")
+        except json.JSONDecodeError:
+            print("\n[Bob]  ERREUR : Fichier metadata.json corrompu")
+        except Exception as e:
+            print(f"\n[Bob]  ERREUR CRITIQUE : {e}")
+            print("Le packet est invalide ou corrompu !")
 
 
 def main():
