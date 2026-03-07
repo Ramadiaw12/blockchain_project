@@ -13,7 +13,7 @@
 10. [Auteurs]: DIAWANE Ramatoulaye & BENZEKRY Awa Aimée
 
 ---
-![Dashboard](inferface1.png)
+inferface1.png
 
 ## 🎯 Description du projet
 
